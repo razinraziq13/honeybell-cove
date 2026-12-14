@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Honeybell Cove — Stardew Valley Edition</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <canvas id="portrait" width="28" height="28"></canvas>
+    <strong>Honeybell Cove</strong>
+    <span id="time"></span>
+    <div id="stats"></div>
+    <span id="buffs"></span>
+    <button onclick="planner()">Plan · P</button>
+    <button onclick="craft()">Craft · C</button>
+    <button onclick="atlas()">Map · M</button>
+    <button onclick="quests()">Quests · Q</button>
+    <button onclick="journal()">Journal · J</button>
+    <button onclick="sleepMenu()">Sleep</button>
+    <button onclick="audioPanel()" title="Sound settings">♫ Audio</button>
+    <button id="full" onclick="fullscreen()">⛶ Fullscreen</button>
+  </header>
+  <div id="stage">
+    <canvas id="c"></canvas>
+    <canvas id="mini" width="300" height="180" onclick="atlas()" title="Open travel map"></canvas>
+    <div id="task"></div>
+    <div id="guide"></div>
+    <div id="tip"></div>
+  </div>
+  <footer>
+    <nav id="bar"></nav>
+    <div id="msg" role="status">Walk east through the ranch to reach town · M map · Q quests · N neighbors · Click the minimap to navigate</div>
+  </footer>
+</main>
+<dialog id="d"></dialog>
+<script src="game.js"></script>
+<script src="stardew-upgrade.js"></script>
+</body>
+</html>
