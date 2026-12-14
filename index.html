@@ -9,23 +9,31 @@
 <body>
 <main>
   <header>
-    <canvas id="portrait" width="28" height="28"></canvas>
-    <strong>Honeybell Cove</strong>
-    <span id="time"></span>
-    <div id="stats"></div>
-    <span id="buffs"></span>
-    <button onclick="planner()">Plan · P</button>
-    <button onclick="craft()">Craft · C</button>
-    <button onclick="atlas()">Map · M</button>
-    <button onclick="quests()">Quests · Q</button>
-    <button onclick="journal()">Journal · J</button>
-    <button onclick="sleepMenu()">Sleep</button>
-    <button onclick="audioPanel()" title="Sound settings">♫ Audio</button>
-    <button id="full" onclick="fullscreen()">⛶ Fullscreen</button>
+    <div class="hud-left">
+      <canvas id="portrait" width="28" height="28"></canvas>
+      <strong>Honeybell Cove</strong>
+      <span id="time" title="In-game time"></span>
+      <div id="stats"></div>
+      <span id="buffs"></span>
+    </div>
+    <div class="hud-actions">
+      <button onclick="planner()" title="Farm Planner &amp; Calendar (P)">📅 <span>Plan</span></button>
+      <button onclick="projects()" title="Community Hall Bundles">🏛 <span>Bundles</span></button>
+      <button onclick="craft()" title="Artisan Workshop &amp; Crafting (C)">⚒ <span>Craft</span></button>
+      <button onclick="atlas()" title="Valley Map (M)">🗺 <span>Map</span></button>
+      <button onclick="quests()" title="Quests (Q)">📜 <span>Quests</span></button>
+      <button onclick="journal()" title="Journal &amp; Saves (J)">📖 <span>Journal</span></button>
+      <button onclick="sleepMenu()" title="Rest or Sleep">🌙 <span>Sleep</span></button>
+      <button onclick="audioPanel()" title="Sound settings">♫</button>
+      <button id="full" onclick="fullscreen()" title="Fullscreen (F)">⛶</button>
+    </div>
   </header>
   <div id="stage">
     <canvas id="c"></canvas>
-    <canvas id="mini" width="300" height="180" onclick="atlas()" title="Open travel map"></canvas>
+    <div id="mini-wrap" onclick="atlas()" title="Open travel map (M)">
+      <canvas id="mini" width="300" height="180"></canvas>
+      <span class="mini-tag">MAP · M</span>
+    </div>
     <div id="task"></div>
     <div id="guide"></div>
     <div id="tip"></div>

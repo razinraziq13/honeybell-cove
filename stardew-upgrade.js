@@ -256,21 +256,55 @@ function awardQualityBonus(itemId, qual, wxPos, wyPos, labelPrefix = '') {
   return tag;
 }
 
-// 7. Override inventory() & inspectItem() safely using seed base 100
-inventory = function () {
-  menu('Backpack', `Select a seed to equip it or an item to use, place, or sell. <b>${s.g} coins</b><div id="goods"></div>`);
+// 7. Override inventory() & inspectItem() safely using seed base 100 + category filters
+let invCat = 'owned';
+function setInvCat(cat) {
+  invCat = cat;
+  inventory(cat);
+}
+window.setInvCat = setInvCat;
+
+inventory = function (cat = invCat) {
+  invCat = cat || 'owned';
+  const tabs = [
+    ['owned', 'Owned'],
+    ['seeds', 'Seeds'],
+    ['crops', 'Crops & Fish'],
+    ['artisan', 'Artisan & Gear'],
+    ['all', 'All']
+  ];
+  const tabHtml = `<div class="inv-tabs">${tabs.map(([id, lbl]) =>
+    `<button class="tab-btn ${invCat === id ? 'chosen' : ''}" onclick="setInvCat('${id}')">${lbl}</button>`
+  ).join('')}</div>`;
+
+  menu('Backpack', `Select a seed to equip or an item to use, place, or sell. <b>${s.g} coins</b>${tabHtml}<div id="goods"></div>`);
   d.className = 'pack';
   d.scrollTop = 0;
-  const sections = [
-    ['Seeds', crop, s.seeds, 100],
-    ['Harvest & supplies', items, s.bag, 0]
-  ];
-  $('goods').innerHTML = sections.map(([name, list, counts, base]) =>
-    `<h3>${name}</h3><div class="grid">${list.map((v, i) => {
-      const ico = base === 100 ? _origGlyph(40 + i) : itemGlyph(i);
-      return `<button class="${counts[i] ? '' : 'empty'}" onclick="inspectItem(${base + i})">${ico}<b>${counts[i]}</b>${v}</button>`;
-    }).join('')}</div>`
-  ).join('');
+
+  const isCropOrFish = i => (i >= 0 && i <= 4) || (i >= 8 && i <= 15) || (i >= 23 && i <= 29);
+  const seedRows = crop.map((v, i) => ({ name: v, count: s.seeds[i], id: 100 + i, ico: _origGlyph(40 + i) }));
+  const itemRows = items.map((v, i) => ({ name: v, count: s.bag[i], id: i, ico: itemGlyph(i), idx: i }));
+
+  const sections = [];
+  if (invCat === 'owned' || invCat === 'seeds' || invCat === 'all') {
+    const list = invCat === 'owned' ? seedRows.filter(x => x.count > 0) : seedRows;
+    if (list.length || invCat !== 'owned') sections.push(['Seeds', list]);
+  }
+  if (invCat !== 'seeds') {
+    let list = itemRows;
+    if (invCat === 'owned') list = itemRows.filter(x => x.count > 0);
+    else if (invCat === 'crops') list = itemRows.filter(x => isCropOrFish(x.idx));
+    else if (invCat === 'artisan') list = itemRows.filter(x => !isCropOrFish(x.idx));
+    if (list.length || invCat !== 'owned') sections.push(['Harvest & supplies', list]);
+  }
+
+  $('goods').innerHTML = sections.length
+    ? sections.map(([name, list]) =>
+        `<h3>${name}</h3><div class="grid">${list.map(x =>
+          `<button class="${x.count ? '' : 'empty'}" onclick="inspectItem(${x.id})">${x.ico}<b>${x.count}</b>${x.name}</button>`
+        ).join('')}</div>`
+      ).join('')
+    : '<p>Your backpack is empty — harvest crops, forage, or buy seeds at the Market!</p>';
 };
 
 function placeFarmSupply(id) {
@@ -1334,12 +1368,56 @@ night = function (show = false) {
   save();
 };
 
+const _origMenu = menu;
+menu = function (title, body, actions = []) {
+  _origMenu(title, body, actions);
+  const lastBtn = d.querySelector('button:last-of-type');
+  if (lastBtn && lastBtn.textContent === 'Back to cove') {
+    lastBtn.classList.add('back-btn');
+  }
+};
+
+const _origUpdate = update;
+update = function (m) {
+  _origUpdate(m);
+  if (m) {
+    const msgEl = $('msg');
+    if (msgEl) {
+      msgEl.classList.remove('toast-pop');
+      void msgEl.offsetWidth;
+      msgEl.classList.add('toast-pop');
+    }
+  }
+  if (s.zone !== 5) {
+    const barBtns = $('bar')?.querySelectorAll('button') || [];
+    const tierMap = { 2: 'water', 3: 'axe', 4: 'pick', 6: 'hoe' };
+    const abbr = ['', 'Cu', 'Fe', 'Au'];
+    for (const [slotIdx, key] of Object.entries(tierMap)) {
+      const lv = s.toolLv?.[key] || 0;
+      const btn = barBtns[+slotIdx];
+      if (lv > 0 && btn) {
+        const tag = document.createElement('em');
+        tag.className = `tier-tag t${lv}`;
+        tag.textContent = abbr[lv];
+        btn.appendChild(tag);
+      }
+    }
+  }
+};
+
 const _origHud = hud;
 hud = function () {
   _origHud();
+  const maxE = 24 + 8 * s.tools;
+  const gauges = $('stats')?.querySelectorAll('.gauge') || [];
+  if (gauges[0]) gauges[0].classList.toggle('low', s.e / maxE <= 0.25);
+  if (gauges[1]) gauges[1].classList.toggle('low', s.hp / maxHP() <= 0.25);
   const bEl = $('buffs');
   if (bEl) {
-    bEl.innerHTML = s.buff ? `<span class="buff-pill">✨ ${s.buff.name}</span>` : '';
+    const pills = [];
+    if (s.buff) pills.push(`<span class="buff-pill">✨ ${s.buff.name}</span>`);
+    if ((s.luck || 0) >= 1) pills.push(`<span class="buff-pill" title="Today’s Fortune: ${luckLabel()}">🍀 +${s.luck} Luck</span>`);
+    bEl.innerHTML = pills.join('');
   }
 };
 
