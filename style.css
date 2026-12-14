@@ -620,7 +620,7 @@ dialog button.back-btn {
 
 dialog.wide { width: min(740px, 96vw); }
 dialog.pack { width: min(780px, 96vw); }
-dialog.chart { width: min(800px, 96vw); }
+dialog.chart { width: min(980px, 96vw); }
 dialog.scene { width: min(610px, 94vw); }
 
 @media (min-width: 590px) {
@@ -747,7 +747,7 @@ dialog .booktabs button.chosen,
 }
 
 #bigmap {
-  max-height: 46vh;
+  max-height: 62vh;
   width: auto;
   max-width: 100%;
   display: block;

@@ -132,10 +132,81 @@ migrate = function () {
   if (!s.mineMax) s.mineMax = Math.max(1, (s.clear || 0) + 1);
   if (!s.oreNodes) s.oreNodes = [];
   if (!s.bundleRewards) s.bundleRewards = {};
+  if (!s.regrow) s.regrow = {};
   while (s.bag.length < items.length) s.bag.push(0);
   while (s.crate.length < items.length) s.crate.push(0);
 };
 migrate();
+
+// 3b. Larger, organic (non-rectangular) Bell Farm plot & regrowth helpers
+for (const hk of [205, 206, 209]) {
+  const idx = trees.indexOf(hk);
+  if (idx >= 0) trees.splice(idx, 1);
+}
+
+function isFarmPlot(x, y) {
+  if (y === 5) return x >= 3 && x <= 10;
+  if (y >= 6 && y <= 9) return x >= 2 && x <= 10;
+  if (y === 10) return x >= 3 && x <= 9;
+  return false;
+}
+
+function forEachFarmPlot(fn) {
+  for (let y = 5; y <= 10; y++) {
+    for (let x = 2; x <= 10; x++) {
+      if (isFarmPlot(x, y)) fn(x, y, y * 20 + x);
+    }
+  }
+}
+
+function worldMinutes() {
+  return (s.day - 1) * 1440 + s.minute;
+}
+
+function scheduleRegrow(type, key, dur = 180) {
+  if (!s.regrow) s.regrow = {};
+  s.regrow[`${type}:${key}`] = { type, key, start: worldMinutes(), dur };
+}
+
+function regrowProgress(type, key) {
+  const rec = s.regrow?.[`${type}:${key}`];
+  if (!rec) return 0;
+  return Math.max(0, Math.min(1, (worldMinutes() - rec.start) / rec.dur));
+}
+
+function processRegrowth(quiet = false) {
+  if (!s.regrow) return;
+  const nowM = worldMinutes();
+  for (const [rk, rec] of Object.entries(s.regrow)) {
+    if (nowM < rec.start + rec.dur) continue;
+    if (rec.type === 'wood') {
+      const idx = s.wood.indexOf(rec.key);
+      if (idx >= 0) s.wood.splice(idx, 1);
+      if (!quiet && s.zone === 0) popup((rec.key % 20) * 24 + 12, Math.floor(rec.key / 20) * 24, 'Tree regrew!', '#9ce86b');
+    } else if (rec.type === 'rocks') {
+      const idx = s.rocks.indexOf(rec.key);
+      if (idx >= 0) s.rocks.splice(idx, 1);
+      if (!quiet && s.zone === 0) popup((rec.key % 20) * 24 + 12, Math.floor(rec.key / 20) * 24, 'Copper reformed!', '#ffba75');
+    } else if (rec.type === 'grove' || rec.type === 'fungi' || rec.type === 'shells') {
+      const idx = s.gather.indexOf(rec.key);
+      if (idx >= 0) s.gather.splice(idx, 1);
+      const targetZ = rec.type === 'shells' ? 3 : 2;
+      if (!quiet && s.zone === targetZ) {
+        const msg = rec.type === 'grove' ? 'Pine regrew!' : rec.type === 'fungi' ? 'Mushroom sprouted!' : 'Pearl washed ashore!';
+        popup((rec.key % 20) * 24 + 12, Math.floor(rec.key / 20) * 24, msg, '#9ce86b');
+      }
+    } else if (rec.type === 'picked') {
+      const idx = s.picked.indexOf(rec.key);
+      if (idx >= 0) s.picked.splice(idx, 1);
+      const gz = Math.floor(rec.key / 240);
+      const localK = rec.key % 240;
+      if (!quiet && s.zone === gz) {
+        popup((localK % 20) * 24 + 12, Math.floor(localK / 20) * 24, 'Resource regrew!', '#a8f078');
+      }
+    }
+    delete s.regrow[rk];
+  }
+}
 
 // 4. Floating text popups & seasonal ambient particles
 const popups = [];
@@ -313,16 +384,13 @@ function placeFarmSupply(id) {
     return;
   }
   const farmTiles = [];
-  for (let y = 5; y <= 9; y++) {
-    for (let x = 3; x <= 10; x++) {
-      const k = y * 20 + x;
-      if (id === 40 && !s.fert[k]) farmTiles.push([x, y, k]);
-      if ((id === 41 || id === 42) && !s.sprinklers[k] && !s.farm[k]) farmTiles.push([x, y, k]);
-    }
-  }
+  forEachFarmPlot((x, y, k) => {
+    if (id === 40 && !s.fert[k]) farmTiles.push([x, y, k]);
+    if ((id === 41 || id === 42) && !s.sprinklers[k] && !s.farm[k]) farmTiles.push([x, y, k]);
+  });
   // Prefer tile in front or under player, else first free plot
-  const fxTile = Math.max(3, Math.min(10, s.x + face[0]));
-  const fyTile = Math.max(5, Math.min(9, s.y + face[1]));
+  const fxTile = Math.max(2, Math.min(10, s.x + face[0]));
+  const fyTile = Math.max(5, Math.min(10, s.y + face[1]));
   const prefK = fyTile * 20 + fxTile;
   let chosen = farmTiles.find(([, , k]) => k === prefK) || farmTiles[0];
   if (!chosen) {
@@ -350,7 +418,7 @@ function waterAroundSprinkler(sx, sy, tier) {
     : [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
   for (const [dx, dy] of offsets) {
     const x = sx + dx, y = sy + dy;
-    if (x >= 3 && x <= 10 && y >= 5 && y <= 9) {
+    if (isFarmPlot(x, y)) {
       const a = s.farm[y * 20 + x];
       if (a) a.w = true;
     }
@@ -439,7 +507,7 @@ till = function (a) {
   let count = 0;
   for (const [dx, dy] of areaOffsets(lv)) {
     const x = a.x + dx, y = a.y + dy;
-    if (x >= 3 && x <= 10 && y >= 5 && y <= 9) {
+    if (isFarmPlot(x, y)) {
       const k = y * 20 + x;
       if (!s.tilled[k] && !s.farm[k] && !s.sprinklers[k]) {
         s.tilled[k] = true;
@@ -479,7 +547,7 @@ act = function (x, y) {
     }
 
     // Farm plot actions (Harvest w/ quality & regrow, Multi-tile Water, Plant w/ Greenhouse & Fertilizer)
-    if (x >= 3 && x <= 10 && y >= 5 && y <= 9) {
+    if (isFarmPlot(x, y)) {
       const a = s.farm[k];
       // Harvest ripe crop
       if (a && a.age >= days[a.i]) {
@@ -517,7 +585,7 @@ act = function (x, y) {
         let watered = 0;
         for (const [dx, dy] of areaOffsets(wlv)) {
           const tx = x + dx, ty = y + dy;
-          if (tx >= 3 && tx <= 10 && ty >= 5 && ty <= 9) {
+          if (isFarmPlot(tx, ty)) {
             const p = s.farm[ty * 20 + tx];
             if (p && !p.w) { p.w = true; watered++; }
           }
@@ -547,18 +615,22 @@ act = function (x, y) {
       return;
     }
 
-    // Trees & Rocks on Farm with Axe/Pickaxe bonuses
-    for (const [arr, used, id] of [[trees, s.wood, 6], [rocks, s.rocks, 5]]) {
+    // Trees & Rocks on Farm with Axe/Pickaxe bonuses + regrowth scheduling
+    for (const [arr, used, id, type, dur] of [[trees, s.wood, 6, 'wood', 240], [rocks, s.rocks, 5, 'rocks', 180]]) {
       if (arr.includes(k)) {
-        if (used.includes(k)) return update('Returns tomorrow.');
+        if (used.includes(k)) {
+          const pct = Math.round(regrowProgress(type, k) * 100);
+          return update(pct > 0 ? `Regrowing (${pct}%) — will be ready soon or tomorrow!` : 'Returns tomorrow.');
+        }
         if (spend(2)) {
           const toolBonus = id === 5 ? (s.toolLv?.pick || 0) : (s.toolLv?.axe || 0);
           const qty = 1 + toolBonus;
           earn(id === 5 ? 3 : 2, 1 + toolBonus);
           used.push(k);
+          scheduleRegrow(type, k, dur);
           s.bag[id] += qty;
           popup(x * 24 + 12, y * 24, `+${qty} ${items[id]}`, id === 5 ? '#ffaa66' : '#c9965b');
-          update(`${items[id]} ×${s.bag[id]}`);
+          update(`${items[id]} ×${s.bag[id]} · Regrows in ${dur / 60}h or overnight.`);
         }
         return;
       }
@@ -975,7 +1047,7 @@ craft = function () {
     actions);
 };
 
-// Override Town Workshop ('Copper & Pine') visit to also allow Tool Upgrades & Geodes
+// Override Town Workshop ('Copper & Pine') visit to also allow Tool Upgrades & Geodes + schedule regrowth on Gather
 const _origVisit = visit;
 visit = function (a) {
   if (a.name === 'Workshop' && s.minute >= 420 && s.minute < 1200) {
@@ -986,7 +1058,14 @@ visit = function (a) {
     ]);
     return;
   }
-  return _origVisit(a);
+  const beforeLen = s.picked.length;
+  const res = _origVisit(a);
+  if (s.picked.length > beforeLen) {
+    const newId = s.picked[s.picked.length - 1];
+    scheduleRegrow('picked', newId, 180);
+    popup(a.X * 24 + 12, a.Y * 24, 'Regrows in 3h', '#b8f28a');
+  }
+  return res;
 };
 
 // 12. System E: 15-Floor Echo Caves + Elevator + Cave Ore Nodes
@@ -1260,14 +1339,48 @@ planner = function () {
     [['Pack overnight sales', shipping], ['Community Hall (Projects)', projects], ...(s.receipt ? [['Last earnings', report]] : []), ['Quest board', quests], ['Rest or advance time', sleepMenu], ['Controls and save files', journal]]);
 };
 
-// 15. Override tile(), worldAct(), worldDraw(), paint(), night(), dawn(), hud(), motion(), draw()
+// 15. Override tile(), worldAct(), worldDraw(), townPaint(), paint(), tick(), dawn(), linked(), overview(), atlas(), showPeople(), point(), draw()
 const _origTile = tile;
 tile = function (X, Y) {
   const a = _origTile(X, Y);
   if (!a) return a;
-  if (a.z === 0 && s.sprinklers[a.k]) {
-    a.name = s.sprinklers[a.k] === 1 ? 'Basic Sprinkler' : 'Quality Sprinkler';
-    a.block = true;
+  if (a.z === 0) {
+    if (s.sprinklers[a.k]) {
+      a.name = s.sprinklers[a.k] === 1 ? 'Basic Sprinkler' : 'Quality Sprinkler';
+      a.block = true;
+    } else if (!a.block && isFarmPlot(a.x, a.y)) {
+      const f = s.farm[a.k];
+      a.name = f
+        ? (f.age >= days[f.i] ? 'Harvest ' : f.w ? 'Watered · ' : 'Water ') + crop[f.i]
+        : mode === 6 ? 'Till soil' : (s.tilled[a.k] ? 'Plant prepared · ' : 'Plant ') + crop[tool];
+    } else if (trees.includes(a.k) && s.wood.includes(a.k)) {
+      const pct = Math.round(regrowProgress('wood', a.k) * 100);
+      a.name = pct > 0 ? `Sapling · Growing (${pct}%)` : 'Stump · Regrows soon';
+    } else if (rocks.includes(a.k) && s.rocks.includes(a.k)) {
+      const pct = Math.round(regrowProgress('rocks', a.k) * 100);
+      a.name = pct > 0 ? `Copper vein · Reforming (${pct}%)` : 'Depleted rock';
+    }
+  }
+  if (a.z === 2 && s.gather.includes(a.k)) {
+    if (grove.includes(a.k)) {
+      const pct = Math.round(regrowProgress('grove', a.k) * 100);
+      a.name = `Pine sapling (${pct}%)`;
+    } else if (fungi.includes(a.k)) {
+      const pct = Math.round(regrowProgress('fungi', a.k) * 100);
+      a.name = `Mushroom bud (${pct}%)`;
+    }
+  }
+  if (a.z === 3 && shells.includes(a.k) && s.gather.includes(a.k)) {
+    const pct = Math.round(regrowProgress('shells', a.k) * 100);
+    a.name = `Shell bed (${pct}%)`;
+  }
+  if (a.z >= 8 && a.z <= 10) {
+    const g = gatherings.find(([gz, gx, gy]) => gz === a.z && gx === a.x && gy === a.y);
+    const gid = a.z * 240 + a.k;
+    if (g && s.picked.includes(gid)) {
+      const pct = Math.round(regrowProgress('picked', gid) * 100);
+      a.name = `${items[g[3]]} sprouting (${pct}%)`;
+    }
   }
   if (a.z === 4 && a.x === 13 && a.y >= 2 && a.y <= 4) {
     a.name = 'Watch TV';
@@ -1284,12 +1397,55 @@ const _origWorldAct = worldAct;
 worldAct = function (x, y, k) {
   if (s.zone === 2 && x >= 15 && y <= 4) return caveElevatorMenu();
   if (s.zone === 4 && x === 13 && y >= 2 && y <= 4) return watchTV();
-  return _origWorldAct(x, y, k);
+  const beforeLen = s.gather.length;
+  const res = _origWorldAct(x, y, k);
+  if (s.gather.length > beforeLen) {
+    const addedK = s.gather[s.gather.length - 1];
+    const type = s.zone === 2 ? (grove.includes(addedK) ? 'grove' : 'fungi') : 'shells';
+    const dur = type === 'grove' ? 240 : 180;
+    scheduleRegrow(type, addedK, dur);
+    popup(x * 24 + 12, y * 24, `Regrows in ${dur / 60}h`, '#a8f078');
+  }
+  return res;
 };
 
 const _origWorldDraw = worldDraw;
 worldDraw = function (rand) {
   _origWorldDraw(rand);
+  // Render visible regrowth stages in Pine Woods & Pearl Beach
+  if (s.zone === 2) {
+    for (const k of grove) {
+      if (!s.gather.includes(k)) continue;
+      const pct = regrowProgress('grove', k);
+      const gx = (k % 20) * 24 + 12, gy = Math.floor(k / 20) * 24 + 18;
+      R(gx - 3, gy - 4, 6, 5, ink);
+      R(gx - 2, gy - 3, 4, 3, '#9a623c');
+      if (pct >= 0.25) {
+        const h = pct >= 0.65 ? 10 : 5;
+        R(gx - 1, gy - 4 - h, 2, h, '#286b45');
+        oval(gx, gy - 5 - h, pct >= 0.65 ? 6 : 3, pct >= 0.65 ? 5 : 3, '#4aa35a');
+      }
+    }
+    for (const k of fungi) {
+      if (!s.gather.includes(k)) continue;
+      const pct = regrowProgress('fungi', k);
+      if (pct >= 0.3) {
+        const gx = (k % 20) * 24 + 12, gy = Math.floor(k / 20) * 24 + 14;
+        oval(gx, gy, 3, 2, '#ff8e6e');
+        R(gx - 1, gy + 1, 2, 2, milk);
+      }
+    }
+  }
+  if (s.zone === 3) {
+    for (const k of shells) {
+      if (!s.gather.includes(k)) continue;
+      const pct = regrowProgress('shells', k);
+      if (pct >= 0.35) {
+        const gx = (k % 20) * 24 + 12, gy = Math.floor(k / 20) * 24 + 15;
+        oval(gx, gy, 4, 2, '#d1a29c');
+      }
+    }
+  }
   // Cottage TV at x:13, y:3 (312, 62)
   if (s.zone === 4) {
     R(310, 62, 26, 22, ink);
@@ -1314,10 +1470,77 @@ worldDraw = function (rand) {
   }
 };
 
+const _origTownPaint = townPaint;
+townPaint = function (z, rand) {
+  _origTownPaint(z, rand);
+  // Render regrowth sprouts in Orchard (8), Reed Marsh (9), Opal Ridge (10)
+  if (z >= 8 && z <= 10) {
+    for (const [gz, gx, gy, gidItem] of gatherings) {
+      if (gz !== z) continue;
+      const pk = z * 240 + gy * 20 + gx;
+      if (!s.picked.includes(pk)) continue;
+      const pct = regrowProgress('picked', pk);
+      const pxp = gx * 24 + 12, pyp = gy * 24 + 12;
+      if (z === 8) {
+        oak(pxp, pyp, gx, season());
+        if (pct >= 0.35) {
+          oval(pxp - 4, pyp - 18, 2, 2, '#99dc65');
+          oval(pxp + 4, pyp - 20, 2, 2, '#99dc65');
+        }
+      } else if (z === 9 && pct >= 0.35) {
+        oval(pxp, pyp + 1, 3, 2, '#ff8e6e');
+      } else if (z === 10) {
+        stone(pxp, pyp + 7, 10, pxp);
+        if (pct >= 0.4) R(pxp - 2, pyp - 2, 3, 3, gidItem === 20 ? '#9e88d9' : '#b87b56');
+      }
+    }
+  }
+};
+
 const _origPaint = paint;
 paint = function () {
   _origPaint();
   if (s.zone === 0) {
+    // Paint expanded organic rounded farmland tiles (y=10 & x=2)
+    forEachFarmPlot((x, y, k) => {
+      if (x >= 3 && x <= 10 && y >= 5 && y <= 9) return; // already painted by _origPaint
+      const u = x * 24, v = y * 24;
+      const a = s.farm[k];
+      soil(u, v, k, !!a?.w);
+      if (a) farmFruit(u + 12, v + 13, a);
+    });
+    // Soften farm corners with organic grass & pebble tufts so the clearing looks natural
+    const grassCol = ['#92bb59', '#86b451', '#d6aa48', '#cbe3d8'][season()];
+    const cornerTufts = [
+      [3 * 24, 5 * 24, 0], [10 * 24 + 18, 5 * 24, 1],
+      [2 * 24, 6 * 24, 0], [2 * 24, 9 * 24 + 18, 2],
+      [3 * 24, 10 * 24 + 18, 2], [9 * 24 + 18, 10 * 24 + 18, 3],
+      [10 * 24 + 18, 9 * 24 + 18, 3]
+    ];
+    for (const [cx, cy] of cornerTufts) {
+      oval(cx + 3, cy + 3, 5, 4, grassCol);
+      R(cx + 1, cy + 2, 3, 2, '#b9de6f');
+    }
+
+    // Draw saplings on chopped Bell Farm trees & reforming copper pebbles
+    for (const k of trees) {
+      if (!s.wood.includes(k)) continue;
+      const pct = regrowProgress('wood', k);
+      if (pct < 0.2) continue;
+      const tx = (k % 20) * 24 + 12, ty = Math.floor(k / 20) * 24 + 17;
+      const h = pct >= 0.65 ? 11 : 6;
+      R(tx - 1, ty - 7 - h, 2, h, '#5b3c2c');
+      oval(tx, ty - 8 - h, pct >= 0.65 ? 7 : 4, pct >= 0.65 ? 6 : 4, leaf[season()][3]);
+    }
+    for (const k of rocks) {
+      if (!s.rocks.includes(k)) continue;
+      const pct = regrowProgress('rocks', k);
+      if (pct < 0.35) continue;
+      const rx = (k % 20) * 24 + 12, ry = Math.floor(k / 20) * 24 + 14;
+      oval(rx, ry + 1, 5, 3, '#6b6c80');
+      if (pct >= 0.65) R(rx - 1, ry - 2, 3, 3, '#d47742');
+    }
+
     // Draw fertilizer sparkles & placed sprinklers on Bell Farm
     for (const k in s.fert) {
       const fxTile = (k % 20) * 24, fyTile = Math.floor(k / 20) * 24;
@@ -1344,10 +1567,17 @@ paint = function () {
   }
 };
 
+const _origTick = tick;
+tick = function (dt) {
+  _origTick(dt);
+  processRegrowth(false);
+};
+
 const _origDawn = dawn;
 dawn = function () {
   _origDawn();
   s.buff = null;
+  s.regrow = {};
   s.luck = [-1, 0, 0, 1, 1, 2][Math.floor(Math.random() * 6)];
 };
 
@@ -1366,6 +1596,566 @@ night = function (show = false) {
     waterAroundSprinkler(sx, sy, s.sprinklers[k]);
   }
   save();
+};
+
+// Wider natural 3-tile crossings between zones (except 1-tile Tidewalk bridge)
+const _origLinked = linked;
+linked = function (x, y, X, Y) {
+  if (_origLinked(x, y, X, Y)) return true;
+  if (sector(x, y) === sector(X, Y)) return true;
+  return passages.some(([a, b, c, d], i) => {
+    if (i === 11) return false; // Tidewalk bridge stays 1 tile wide
+    if (a === c) {
+      // Vertical crossing (y -> y+1)
+      return ((y === b && Y === d) || (y === d && Y === b)) && x === X && Math.abs(x - a) <= 1;
+    }
+    // Horizontal crossing (x -> x+1)
+    return ((x === a && X === c) || (x === c && X === a)) && y === Y && Math.abs(y - b) <= 1;
+  });
+};
+
+// Large, organic non-rectangular Honeybell Valley Peninsula Travel Map + wider live minimap
+overview = function (canvas, big) {
+  if (!big && c.width > 0) {
+    // Wider live minimap centered around player across seamless zones
+    const g = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    g.fillStyle = '#173842';
+    g.fillRect(0, 0, W, H);
+    const viewW = Math.min(c.width, Math.max(480, Math.round(c.width * 0.9)));
+    const viewH = Math.min(c.height, Math.round(viewW * H / W));
+    const sx = Math.max(0, Math.min(c.width - viewW, Math.round((px - left) - viewW / 2)));
+    const sy = Math.max(0, Math.min(c.height - viewH, Math.round((py - topY) - viewH / 2)));
+    g.imageSmoothingEnabled = true;
+    g.drawImage(c, sx, sy, viewW, viewH, 0, 0, W, H);
+    const toMini = (wxPos, wyPos) => [
+      ((wxPos - left) - sx) / viewW * W,
+      ((wyPos - topY) - sy) / viewH * H
+    ];
+    const dot = (mx, my, r, col) => {
+      g.fillStyle = '#2d1a26';
+      g.fillRect(Math.round(mx - r - 1.5), Math.round(my - r - 1.5), r * 2 + 3, r * 2 + 3);
+      g.fillStyle = col;
+      g.fillRect(Math.round(mx - r), Math.round(my - r), r * 2, r * 2);
+    };
+    people.forEach((p, i) => {
+      if (p.room) return;
+      const [mx, my] = toMini(p.x * 24 + 12, p.y * 24 + 12);
+      if (mx >= 0 && mx <= W && my >= 0 && my <= H) {
+        dot(mx, my, 4, jobsBoard[s.job]?.[0] === i ? '#ff6347' : gold);
+      }
+    });
+    const [pmx, pmy] = toMini(px, py);
+    dot(pmx, pmy, 6, '#68f5ff');
+    return;
+  }
+
+  // Big Travel Map: continuous organic peninsula (NO boxy 3x3 rectangles!)
+  const g = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const sx = W / 60, sy = H / 36;
+  const se = season();
+
+  // 1. Deep Ocean Backdrop & subtle waves
+  const seaGrad = g.createLinearGradient(0, 0, 0, H);
+  seaGrad.addColorStop(0, '#1a526e');
+  seaGrad.addColorStop(1, '#123e57');
+  g.fillStyle = seaGrad;
+  g.fillRect(0, 0, W, H);
+  g.fillStyle = '#33819f55';
+  for (let i = 0; i < 65; i++) {
+    g.fillRect((i * 151) % W, (i * 89) % H, 14 + (i % 4) * 6, 2);
+  }
+
+  // 2. Organic Peninsula Landmass Silhouette (curved coastline, bay & rocky cliffs)
+  const buildCoastPath = (inset = 0) => {
+    g.beginPath();
+    // Start NW above Bell Farm, curve along northern hills
+    g.moveTo(24 + inset, 28 + inset);
+    g.bezierCurveTo(W * 0.25, 8 + inset, W * 0.55, 14 + inset, W - 26 - inset, 24 + inset);
+    // Eastern Opal Ridge rocky coastline
+    g.bezierCurveTo(W - 8 - inset, H * 0.30, W - 12 - inset, H * 0.65, W - 24 - inset, H * 0.88 - inset);
+    // Southern cove: curves around Reed Marsh, Pearl Beach bay, Lantern Harbor pier, Sunrise Orchard
+    g.bezierCurveTo(W * 0.78, H * 0.94 - inset, W * 0.67, H * 0.80 - inset, W * 0.56, H * 0.84 - inset);
+    g.bezierCurveTo(W * 0.45, H * 0.87 - inset, W * 0.36, H * 0.73 - inset, W * 0.25, H * 0.84 - inset);
+    g.bezierCurveTo(W * 0.14, H * 0.93 - inset, 30 + inset, H * 0.91 - inset, 20 + inset, H * 0.72);
+    // Western river bluff back up to NW
+    g.bezierCurveTo(10 + inset, H * 0.48, 12 + inset, H * 0.22, 24 + inset, 28 + inset);
+    g.closePath();
+  };
+
+  // Coastal foam & sandy shore
+  buildCoastPath(-4);
+  g.fillStyle = '#8ce2d488';
+  g.fill();
+  buildCoastPath(2);
+  g.fillStyle = '#e8c47e';
+  g.fill();
+
+  // Lush Valley landmass
+  const landColors = ['#7ab84e', '#6aad4c', '#c99b44', '#b6d5c9'];
+  const hillColors = ['#539145', '#448244', '#a87635', '#92b9b2'];
+  buildCoastPath(10);
+  g.fillStyle = landColors[se];
+  g.fill();
+  g.save();
+  buildCoastPath(10);
+  g.clip();
+
+  // Organic biome blobs (no hard borders!)
+  const blob = (cx, cy, rx, ry, col) => {
+    g.fillStyle = col;
+    g.beginPath();
+    g.ellipse(cx * sx, cy * sy, rx * sx, ry * sy, 0, 0, Math.PI * 2);
+    g.fill();
+  };
+  blob(11, 18, 11, 7, hillColors[se]); // Pine Woods dense canopy
+  blob(29, 7, 10, 6, '#90c75a');      // Clover Ranch pasture
+  blob(50, 7, 10, 6, '#a9ab7f');      // Linden Town stone plateau
+  blob(11, 30, 10, 6, '#ccaa54');     // Sunrise Orchard golden grove
+  blob(30, 29, 10, 6, '#5c9670');     // Reed Marsh wetlands
+  blob(53, 29, 10, 8, '#8a867e');     // Opal Ridge rocky highlands
+  blob(29, 19, 9, 5, '#e8c784');      // Pearl Beach sand crescent
+  blob(49, 18, 8, 5, '#d6b67b');      // Lantern Harbor waterfront
+
+  // Southern Harbor & Pearl Beach cove water inlet
+  g.fillStyle = '#2486a4';
+  g.beginPath();
+  g.ellipse(30 * sx, 22.8 * sy, 10 * sx, 3.6 * sy, 0, 0, Math.PI * 2);
+  g.fill();
+  g.beginPath();
+  g.ellipse(49 * sx, 21.8 * sy, 8 * sx, 3.2 * sy, 0, 0, Math.PI * 2);
+  g.fill();
+
+  // Winding Western River (Farm -> Woods -> Orchard)
+  g.strokeStyle = '#2a8fad';
+  g.lineWidth = 14;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(1.2 * sx, 0);
+  g.bezierCurveTo(2.5 * sx, 12 * sy, 0.8 * sx, 22 * sy, 2.2 * sx, 36 * sy);
+  g.stroke();
+
+  // Bell Farm Pond & Marsh Ponds
+  blob(15.5, 9.2, 2.8, 2.1, '#268dad');
+  blob(26.5, 29, 2.4, 1.8, '#3d9994');
+  blob(34.5, 31.5, 2.2, 1.6, '#3d9994');
+
+  // Curved natural dirt roads & Town cobblestone plaza
+  g.strokeStyle = '#e7bd79';
+  g.lineWidth = 10;
+  g.beginPath();
+  g.moveTo(4 * sx, 4.5 * sy);
+  g.quadraticCurveTo(15 * sx, 5.8 * sy, 29 * sx, 6.5 * sy);
+  g.quadraticCurveTo(40 * sx, 6.8 * sy, 50 * sx, 6.5 * sy);
+  g.moveTo(11.5 * sx, 4.5 * sy);
+  g.quadraticCurveTo(12.5 * sx, 16 * sy, 11.5 * sx, 30 * sy);
+  g.moveTo(11.5 * sx, 17.5 * sy);
+  g.quadraticCurveTo(29 * sx, 17.2 * sy, 50 * sx, 17.5 * sy);
+  g.lineTo(58 * sx, 17.5 * sy);
+  g.lineTo(58 * sx, 30.5 * sy);
+  g.moveTo(29.5 * sx, 6.5 * sy);
+  g.lineTo(29.5 * sx, 17.5 * sy);
+  g.moveTo(50.5 * sx, 6.5 * sy);
+  g.lineTo(50.5 * sx, 17.5 * sy);
+  g.moveTo(11.5 * sx, 30.5 * sy);
+  g.quadraticCurveTo(32 * sx, 31 * sy, 58 * sx, 30.5 * sy);
+  g.stroke();
+
+  // Tidewalk wooden bridge (Beach <-> Marsh)
+  g.strokeStyle = s.built[0] ? '#cf924c' : '#89a7b288';
+  g.lineWidth = 8;
+  g.setLineDash(s.built[0] ? [] : [5, 5]);
+  g.beginPath();
+  g.moveTo(29.5 * sx, 19.5 * sy);
+  g.lineTo(29.5 * sx, 25.5 * sy);
+  g.stroke();
+  g.setLineDash([]);
+
+  // Town Cobble Plaza
+  g.fillStyle = '#c9b79f';
+  g.beginPath();
+  g.roundRect(43.5 * sx, 4.8 * sy, 12.5 * sx, 5.2 * sy, 10);
+  g.fill();
+
+  // Organic Bell Farm Rounded Clearing
+  g.fillStyle = '#a8653c';
+  g.beginPath();
+  g.ellipse(6.3 * sx, 7.6 * sy, 4.5 * sx, 3.0 * sy, 0, 0, Math.PI * 2);
+  g.fill();
+  forEachFarmPlot((fx, fy, fk) => {
+    if (s.farm[fk]) {
+      g.fillStyle = '#82cf54';
+      g.fillRect(fx * sx + 2, fy * sy + 2, sx - 4, sy - 4);
+    }
+  });
+
+  // Scattered organic forest trees & mountain boulders across peninsula
+  for (let i = 0; i < 85; i++) {
+    const tx = (i * 37 + 13) % 58 + 1;
+    const ty = (i * 23 + 7) % 33 + 1;
+    const a = tile(tx, ty);
+    if (!a || !a.block || a.name === 'Fish') continue;
+    const cx = tx * sx + sx / 2, cy = ty * sy + sy / 2;
+    if (a.z === 10 || a.name.startsWith('Mine')) {
+      g.fillStyle = '#5c586b';
+      g.beginPath(); g.arc(cx, cy, 5, 0, Math.PI * 2); g.fill();
+    } else if (a.name.startsWith('Chop') || a.z === 8) {
+      g.fillStyle = a.z === 8 ? '#e69842' : '#255e3d';
+      g.beginPath(); g.arc(cx, cy - 2, 6, 0, Math.PI * 2); g.fill();
+    }
+  }
+
+  // Buildings & Cave Entrance
+  const drawRoof = (tx, ty, col = '#b84c35') => {
+    const cx = tx * sx + sx / 2, cy = ty * sy + sy / 2;
+    g.fillStyle = '#3a221d';
+    g.fillRect(cx - 10, cy - 8, 20, 14);
+    g.fillStyle = col;
+    g.fillRect(cx - 9, cy - 7, 18, 7);
+    g.fillStyle = '#ffdf9e';
+    g.fillRect(cx - 8, cy, 16, 5);
+  };
+  drawRoof(3, 2, '#b84c35'); // Cottage
+  drawRoof(9, 1, '#2d7b79'); // Market
+  for (const [hz, hx, hy] of houses) drawRoof(ox(hz) + hx, oy(hz) + hy - 1, '#9c4e36');
+  // Cave Arch
+  g.fillStyle = '#3b3347';
+  g.beginPath(); g.arc(17 * sx, 14.5 * sy, 12, Math.PI, 0); g.fill();
+  g.fillStyle = '#181221';
+  g.beginPath(); g.arc(17 * sx, 14.5 * sy, 7, Math.PI, 0); g.fill();
+
+  g.restore();
+
+  // 3. Zone Parchment Banners (organic rounded pills instead of grid boxes)
+  const labelPos = [
+    [0, 'Bell Farm', 8, 2.2],
+    [1, 'Clover Ranch', 29, 2.4],
+    [6, 'Linden Town', 50, 2.2],
+    [2, 'Pine Woods', 10, 14.2],
+    [3, 'Pearl Beach', 29, 14.4],
+    [7, 'Lantern Harbor', 50, 14.4],
+    [8, 'Sunrise Orchard', 10, 26.8],
+    [9, 'Reed Marsh', 29, 26.8],
+    [10, 'Opal Ridge', 51, 26.8]
+  ];
+  g.textAlign = 'center';
+  g.font = 'bold 13px Georgia, serif';
+  for (const [zid, title, lx, ly] of labelPos) {
+    const pxp = lx * sx, pyp = ly * sy;
+    const tw = g.measureText(title).width + 18;
+    const active = zid === s.zone;
+    g.fillStyle = active ? '#ffd45e' : '#312126de';
+    g.strokeStyle = active ? '#4d271c' : '#d69952';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.roundRect(pxp - tw / 2, pyp - 12, tw, 22, 8);
+    g.fill();
+    g.stroke();
+    g.fillStyle = active ? '#38201a' : '#fff4d4';
+    g.fillText(title, pxp, pyp + 4);
+  }
+
+  // Neighbors & Player Markers
+  people.forEach((p, i) => {
+    if (p.room) return;
+    const isTarget = jobsBoard[s.job]?.[0] === i;
+    g.fillStyle = '#2d1a24';
+    g.beginPath(); g.arc(p.x * sx, p.y * sy, isTarget ? 7 : 5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = isTarget ? '#ff5533' : '#ffd84c';
+    g.beginPath(); g.arc(p.x * sx, p.y * sy, isTarget ? 5 : 3.5, 0, Math.PI * 2); g.fill();
+  });
+
+  // Player glowing marker
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.arc(wx() * sx, wy() * sy, 8, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#1fd8fe';
+  g.beginPath(); g.arc(wx() * sx, wy() * sy, 5.5, 0, Math.PI * 2); g.fill();
+};
+
+atlas = function () {
+  const routes = outside()
+    ? destinations.concat([['Shipping', 5, 3], ['Projects', 53, 5], ['Board', 46, 6], ['Tram', 12, 3]]).map(([name, x, y], i) => [name, () => walk(x, y, i >= 10)])
+    : [['Leave ' + places[s.zone], () => s.zone >= 11 ? leaveRoom() : go(s.zone === 4 ? 0 : 2)]];
+  menu('Honeybell Valley Map',
+    '<div class="mapnote">Cyan · you &nbsp; Gold · neighbors &nbsp; Red · delivery &nbsp; <b id="mapNote">Click anywhere on the valley to walk there</b></div><canvas id="bigmap" width="960" height="576"></canvas>',
+    routes);
+  d.className = 'chart';
+  const map = $('bigmap');
+  drawMap(map, true);
+  function coords(e) {
+    const b = map.getBoundingClientRect();
+    if (outside()) {
+      return [
+        Math.max(0, Math.min(59, Math.floor((e.clientX - b.left) / b.width * 60))),
+        Math.max(0, Math.min(35, Math.floor((e.clientY - b.top) / b.height * 36)))
+      ];
+    }
+    return [
+      Math.floor((e.clientX - b.left) / b.width * 20),
+      Math.floor((e.clientY - b.top) / b.height * 12)
+    ];
+  }
+  map.onmousemove = e => {
+    const [x, y] = coords(e), a = tile(x, y);
+    if (a) $('mapNote').textContent = places[a.z] + (a.name ? ' · ' + a.name : '');
+  };
+  map.onclick = e => {
+    const [x, y] = coords(e);
+    if (x < 0) return;
+    d.close();
+    const a = tile(x, y);
+    if (a && !a.block) { walk(x, y, true); return; }
+    // If clicking a blocked coast/tree tile on the organic map, walk to that zone's landmark
+    const dest = a ? destinations[zones.indexOf(a.z)] : null;
+    if (dest) walk(dest[1], dest[2], true);
+  };
+};
+
+// Show all neighbors inside visible viewport when outdoors
+showPeople = function () {
+  const sprites = people.map((p, i) => ({ p, i, x: p.x * 24 + 12, y: p.y * 24 + 12 }))
+    .filter(o => visible(o.p) && (!outside() || (o.x >= left - 36 && o.x <= left + c.width + 36 && o.y >= topY - 36 && o.y <= topY + c.height + 36)));
+  const hoverNPC = mouse && !d.open ? point(mouse)?.npc : -1;
+  const hero = { i: -1, x: px, y: py };
+  const cast = [...sprites, hero].sort((a, b) => a.y - b.y);
+  for (const { p, i, x, y } of cast) {
+    if (i === -1) human(x, y, '#e85535', gold);
+    else human(x, y, shirts[i], hair[i], p);
+  }
+  const occupied = cast.map(o => [o.x - 10, o.y - 22, o.x + 10, o.y + 10]);
+  if (outside()) {
+    occupied.push([1090, 120, 1138, 171], [1178, 115, 1246, 174]);
+    if (party()) for (const [x, y] of booths) occupied.push([x * 24 - 9, y * 24 - 7, x * 24 + 33, y * 24 + 25]);
+  }
+  const priority = o => o.i === hoverNPC ? -500 : jobsBoard[s.job]?.[0] === o.i ? -200 : Math.hypot(o.x - px, o.y - py);
+  for (const o of sprites.sort((a, b) => priority(a) - priority(b))) {
+    if (priority(o) > 75) continue;
+    const name = (jobsBoard[s.job]?.[0] === o.i ? '! ' : '') + residents[o.i];
+    const half = name.length * 3 + 6;
+    for (const delta of [-28, 23]) {
+      const x = Math.round(o.x), y = Math.round(o.y + delta);
+      if (y < topY + 12 || y > topY + c.height - 6 || x < left + half || x > left + c.width - half) continue;
+      if (occupied.some(([a, b, u, v]) => x + half >= a && x - half <= u && y + 5 >= b && y - 11 <= v)) continue;
+      label(x, y, name);
+      occupied.push([x - half, y - 11, x + half, y + 5]);
+      break;
+    }
+  }
+};
+
+// Allow clicking any visible outdoor tile across adjacent zones
+point = function (e) {
+  const b = c.getBoundingClientRect();
+  const x = left + (e.clientX - b.left) * c.width / b.width;
+  const y = topY + (e.clientY - b.top) * c.height / b.height;
+  if (outside()) {
+    const u = x - ox(s.zone) * 24, v = y - oy(s.zone) * 24;
+    for (const g of exits(s.zone)) {
+      if (Math.abs(u - (g.u - g.dx * 13)) < (g.dx ? 30 : 32) && Math.abs(v - g.v) < (g.dx ? 15 : 22)) {
+        return { ...tile(g.X, g.Y), gate: true, name: 'Walk to ' + places[g.to] };
+      }
+    }
+  }
+  return tile(Math.floor(x / 24), Math.floor(y / 24));
+};
+
+function drawWorldMargins(left, topY, w, h) {
+  const se = season();
+  // West river (x < 0) flowing down past Bell Farm, Pine Woods, Sunrise Orchard
+  if (left < 16) {
+    for (let y = Math.floor(topY); y < Math.ceil(topY + h); y += 2) {
+      const b = Math.round(-19 - 12 * Math.sin(y / 39) - 6 * Math.sin(y / 18));
+      const a = b - 55 - Math.round(12 * Math.cos(y / 27) + 9 * Math.sin(y / 53));
+      const n = b - a;
+      for (const [pad, col] of [[0, '#73993c'], [3, '#84512e'], [7, '#86dfc4'], [11, '#2599af'], [19, '#167ca2']]) {
+        if (n > 2 * pad) R(a + pad, y, n - 2 * pad, 2, col);
+      }
+      if (y % 48 === 0) {
+        oval(b - 14, y + 1, 5, 3, '#1b6956');
+        oval(b - 14, y, 5, 3, '#87bd42');
+      }
+    }
+  }
+  // South coastal ocean waves below y = 864
+  if (topY + h > 860) {
+    const sy = Math.max(860, topY);
+    R(left, sy, w, topY + h - sy, '#157692');
+    R(left, 860, w, 6, '#e8c47e');
+    R(left, 865, w, 4, '#8de4d2');
+    for (let x = Math.floor(left / 24) * 24; x < left + w; x += 24) {
+      R(x + Math.sin(t / 600 + x) * 4, 874 + (x % 13), 10, 2, '#99f2ea88');
+    }
+  }
+  // Organic trees & stones around outer perimeter (deterministic positions)
+  for (let i = 0; i < 42; i++) {
+    const tx = -44 + ((i * 89) % 36);
+    const ty = (i * 67) % 860;
+    if (tx > left - 40 && tx < left + w + 40 && ty > topY - 40 && ty < topY + h + 40) {
+      if (tx < -90) oak(tx, ty, i, se);
+    }
+    const rx = 1460 + ((i * 43) % 44);
+    const ry = (i * 71) % 850;
+    if (rx > left - 40 && rx < left + w + 40 && ry > topY - 40 && ry < topY + h + 40) {
+      if (ry > 540) stone(rx, ry, 10 + (i % 6), i);
+      else oak(rx, ry, i + 9, se);
+    }
+    const nx = (i * 79) % 1420 + 10;
+    const ny = -22 - ((i * 29) % 24);
+    if (nx > left - 40 && nx < left + w + 40 && ny > topY - 40 && ny < topY + h + 40) {
+      oak(nx, ny, i + 3, se);
+    }
+  }
+}
+
+// Seamless multi-zone wider camera draw loop + particles + popups
+draw = function (time) {
+  requestAnimationFrame(draw);
+  const dt = Math.min(70, time - lastTime);
+  if (dt < 13) return;
+  t = lastTime = time;
+  if (fish && d.open && $('pin')) $('pin').style.marginLeft = 49 + 49 * Math.sin(t / 440) + '%';
+  tick(dt);
+  if (!paused) motion(dt);
+  scoreTick();
+  if (d.open && $('film')) drawFilm();
+
+  const W = c.clientWidth, H = c.clientHeight;
+  if (!W || !H) return;
+  const isOut = outside();
+  const floating = isOut && W >= 1150 && H >= 680 && $('stage').clientHeight === H;
+  // Wider overworld viewport (~25% larger view) so the valley feels expansive & seamless
+  const scale = isOut ? Math.min(W / 660, H / (floating ? 450 : 370)) : Math.min(W / 480, H / 288);
+  const w = Math.round(W / scale), h = Math.round(H / scale);
+  if (c.width !== w || c.height !== h) {
+    c.width = w; c.height = h;
+    ctx.imageSmoothingEnabled = false;
+  }
+
+  if (isOut) {
+    if (Math.hypot(px - camX, py - camY) > 200 || (!camX && !camY)) { camX = px; camY = py; }
+    else { camX += (px - camX) * 0.16; camY += (py - camY) * 0.16; }
+    left = Math.round(camX - w / 2);
+    topY = Math.round(camY - h / 2) + (floating ? 10 : 0);
+    // Softly clamp so we keep organic borders visible without drifting into empty void
+    left = Math.max(-72, Math.min(1440 - w + 72, left));
+    topY = Math.max(-56, Math.min(864 - h + 56, topY));
+  } else {
+    left = Math.round((480 - w) / 2);
+    topY = Math.round((288 - h) / 2);
+  }
+
+  R(0, 0, w, h, isOut ? '#3d6f3c' : '#182c36');
+  ctx.save();
+  ctx.translate(-left, -topY);
+  const zone = s.zone;
+
+  if (isOut) {
+    // Organic forest/ocean backdrop around world bounds (0..1440, 0..864)
+    if (left < 0) R(left, topY, -left, h, '#3d703b');
+    if (left + w > 1440) R(1440, topY, left + w - 1440, h, '#396945');
+    if (topY < 0) R(left, topY, w, -topY, '#356a3c');
+    drawWorldMargins(left, topY, w, h);
+
+    // Render ALL zones intersecting camera seamlessly!
+    for (const z of zones) {
+      const zx = ox(z) * 24, zy = oy(z) * 24;
+      if (zx >= left + w || zx + 480 <= left || zy >= topY + h || zy + 288 <= topY) continue;
+      ctx.save();
+      ctx.translate(zx, zy);
+      s.zone = z;
+      try {
+        paint();
+        details(z);
+        landmarks(z);
+        lampposts(z);
+      } finally {
+        s.zone = zone;
+        ctx.restore();
+      }
+    }
+    // Organic curved biome transitions along zone boundaries (skipping road corridors)
+    const se = season();
+    const farmCol = ['#a3ce52', '#87c74c', '#dcb14d', '#d0e9de'][se];
+    for (const bx of [480, 960]) {
+      if (bx > left - 20 && bx < left + w + 20) {
+        for (let y = Math.max(0, Math.floor(topY / 10) * 10); y < Math.min(864, topY + h); y += 10) {
+          if ((y > 134 && y < 178) || (y > 398 && y < 442) || (y > 710 && y < 754)) continue;
+          const wob = Math.round(Math.sin(y / 17) * 6 + Math.cos(y / 9) * 3);
+          const col = y < 288 ? farmCol : y < 576 ? '#538a59' : '#80a864';
+          oval(bx + wob, y, 7, 5, col);
+        }
+      }
+    }
+    for (const by of [288, 576]) {
+      if (by > topY - 20 && by < topY + h + 20) {
+        for (let x = Math.max(0, Math.floor(left / 10) * 10); x < Math.min(1440, left + w); x += 10) {
+          if ((x > 256 && x < 298) || (x > 686 && x < 728) || (x > 1190 && x < 1232) || (x > 1382 && x < 1424)) continue;
+          const wob = Math.round(Math.sin(x / 19) * 6 + Math.cos(x / 11) * 3);
+          const col = by === 288 ? (x < 480 ? farmCol : x < 960 ? '#95bf59' : '#b4bd68') : '#498459';
+          oval(x, by + wob, 6, 6, col);
+        }
+      }
+    }
+  } else {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, 480, 288); ctx.clip();
+    try { paint(); details(zone); landmarks(zone); lampposts(zone); } finally { ctx.restore(); }
+  }
+
+  if (mode && isOut) {
+    for (let j = Math.max(0, Math.floor(topY / 24)); j < Math.min(36, (topY + h) / 24); j++) {
+      for (let i = Math.max(0, Math.floor(left / 24)); i < Math.min(60, (left + w) / 24); i++) {
+        if (matching(tile(i, j))) {
+          const x = i * 24, y = j * 24;
+          R(x + 3, y + 20, 18, 2, '#ffe48baa');
+          R(x + 3, y + 17, 2, 3, gold);
+          R(x + 19, y + 17, 2, 3, gold);
+        }
+      }
+    }
+  }
+
+  for (const a of route) oval(a.X * 24 + 12, a.Y * 24 + 12, 2, 2, '#fff6b7bb');
+  if (s.zone !== 5) showPeople(); else human(px, py, '#e85535', gold);
+  if (fx && t - swing < 400) {
+    const m = (t - swing) / 400;
+    for (let i = 0; i < 9; i++) R(fx.x + Math.sin(i * 4) * m * 18, fx.y - 42 * m + 42 * m * m + Math.cos(i * 3) * 8, 3, 3, fx.color);
+  }
+  if (s.rain && isOut) {
+    R(left, topY, w, h, '#32468433');
+    for (let i = 0; i < 130; i++) R(left + i * 137 % w, topY + (i * 127 + t / 6) % h, 1, 6, '#ffffff88');
+  }
+  if (isOut) {
+    lighting(w, h);
+    ctx.save(); ctx.translate(ox(zone) * 24, oy(zone) * 24); signs(zone); ctx.restore();
+    drawParticles();
+  }
+  if (t - lastMap > 120) { lastMap = t; drawMap($('mini'), false); }
+
+  const a = mouse && !d.open ? point(mouse) : null;
+  if (a) {
+    const x = a.X * 24, y = a.Y * 24;
+    for (const j of [0, 22]) for (const k of [0, 22]) { R(x + (j ? 18 : 0), y + k, 6, 2, milk); R(x + j, y + (k ? 18 : 0), 2, 6, milk); }
+  }
+  $('tip').textContent = a?.name || '';
+  if (isOut && t - arrival < 340) R(left, topY, w, h, 'rgba(13,35,37,' + (0.8 * (1 - (t - arrival) / 340)) + ')');
+
+  // Floating popups in world space
+  const now = performance.now();
+  for (let i = popups.length - 1; i >= 0; i--) {
+    const p = popups[i];
+    const age = now - p.start;
+    if (age > 1400) { popups.splice(i, 1); continue; }
+    const pyOff = p.y - age * 0.018;
+    ctx.font = 'bold 9px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#241821';
+    ctx.fillText(p.text, Math.round(p.x) + 1, Math.round(pyOff) + 1);
+    ctx.fillStyle = p.color;
+    ctx.fillText(p.text, Math.round(p.x), Math.round(pyOff));
+  }
+  ctx.restore();
 };
 
 const _origMenu = menu;
@@ -1428,28 +2218,7 @@ motion = function (dt) {
 };
 
 const _origDraw = draw;
-draw = function (time) {
-  _origDraw(time);
-  // Render seasonal particles & floating popups on top of world space
-  if (!c.width || !c.height) return;
-  ctx.save();
-  ctx.translate(-left, -topY);
-  drawParticles();
-  const now = performance.now();
-  for (let i = popups.length - 1; i >= 0; i--) {
-    const p = popups[i];
-    const age = now - p.start;
-    if (age > 1400) { popups.splice(i, 1); continue; }
-    const pyOff = p.y - age * 0.018;
-    ctx.font = 'bold 9px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#241821';
-    ctx.fillText(p.text, Math.round(p.x) + 1, Math.round(pyOff) + 1);
-    ctx.fillStyle = p.color;
-    ctx.fillText(p.text, Math.round(p.x), Math.round(pyOff));
-  }
-  ctx.restore();
-};
+// draw() is now unified above with seamless multi-zone rendering + particles + popups
 
 // Boot the game cleanly now that all Stardew upgrades are registered
 resetPeople();
