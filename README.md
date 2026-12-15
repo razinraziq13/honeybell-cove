@@ -28,7 +28,10 @@ A cozy, 16-bit pixel-art farming RPG inspired by **Stardew Valley**, built with 
 
 ## Controls
 
-- **WASD / Arrow Keys** or **Click**: Walk / Interact
+- **WASD / Arrow Keys** or **Click Ground**: Walk / Farm / Interact
+- **Right-Drag** or **`[` / `]`**: Rotate 3D camera orbit
+- **`+` / `-`** or **Shift + Scroll**: Zoom 3D camera in/out
+- **🧊 3D / 🗺 2D** header button: Switch between Three.js 3D and classic 2D pixel mode at any time
 - **Space**: Use / Interact with tile in front (and control fishing bar!)
 - **E**: Auto-use selected tool on nearest matching target
 - **Tab / Scroll Wheel / 1–0**: Switch tools
@@ -44,4 +47,4 @@ A cozy, 16-bit pixel-art farming RPG inspired by **Stardew Valley**, built with 
 
 ## Running Locally
 
-Simply open `index.html` in your browser (or serve the folder with any static HTTP server, e.g. `python -m http.server 8000`).
+Serve the folder over a local HTTP server (e.g. `python -m http.server 8000`) and open `http://localhost:8000`.
