@@ -1614,8 +1614,72 @@ linked = function (x, y, X, Y) {
   });
 };
 
+// 16. 3D Mode State, Minimap Tactical Fallback & Bridge for view3d.js
+window.is3D = true;
+window.toggle3D = function () {
+  window.is3D = !window.is3D;
+  const c3d = $('c3d');
+  if (c3d) c3d.classList.toggle('hidden', !window.is3D);
+  const btn = $('btn3d');
+  if (btn) btn.innerHTML = window.is3D ? '🧊 <span>3D</span>' : '🗺 <span>2D</span>';
+  update(window.is3D ? '3D View enabled · Right-drag or [ ] to rotate · +/- to zoom' : '2D Pixel View enabled');
+};
+
+window.hc = function () {
+  return {
+    s, px, py, t, face, moving, swing, action, mode, route, people, paused,
+    isFarmPlot, forEachFarmPlot, regrowProgress, zones, ox, oy, wx, wy, outside,
+    season, houses, trees, rocks, grove, fungi, shells, gatherings, pens, animals,
+    crop, days, shirts, hair, tile, walk, useTile, point, exits, pond, popups,
+    matching, booths, lamps, jobsBoard, residents, party, places, maxHP, rank,
+    destinations, items, rooms, homeRoom, roomTile, door
+  };
+};
+
 // Large, organic non-rectangular Honeybell Valley Peninsula Travel Map + wider live minimap
+const _origMiniOverview = overview;
 overview = function (canvas, big) {
+  if (!big && window.is3D) {
+    // Crisp live tactical minimap directly on #mini when 2D canvas #c is idle
+    const g = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    g.fillStyle = '#194b64';
+    g.fillRect(0, 0, W, H);
+    const spanX = 28, spanY = 17;
+    const cx = px / 24, cy = py / 24;
+    const x0 = cx - spanX / 2, y0 = cy - spanY / 2;
+    const ux = W / spanX, uy = H / spanY;
+    // Terrain tiles in view
+    const minTx = Math.max(0, Math.floor(x0)), maxTx = Math.min(59, Math.ceil(x0 + spanX));
+    const minTy = Math.max(0, Math.floor(y0)), maxTy = Math.min(35, Math.ceil(y0 + spanY));
+    const zCols = { 0: '#7ab84e', 1: '#8fc458', 2: '#3f7c52', 3: '#e6c580', 6: '#b4bd68', 7: '#d9b472', 8: '#becc60', 9: '#5e9670', 10: '#8a867e' };
+    for (let ty = minTy; ty <= maxTy; ty++) {
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        const a = tile(tx, ty);
+        if (!a) continue;
+        let col = zCols[a.z] || '#7ab84e';
+        if (a.name === 'Fish') col = '#2a8fad';
+        else if (a.z === 0 && isFarmPlot(tx, ty)) col = s.farm[a.k] ? '#70be4b' : '#a8653c';
+        else if (a.name.startsWith('Chop')) col = '#255c3c';
+        else if (a.name.startsWith('Mine')) col = '#67647a';
+        else if (a.name === 'Market' || a.name === 'Enter cottage' || houses.some(([hz, hx, hy]) => hz === a.z && Math.abs(a.x - hx) <= 1 && a.y <= hy && a.y > hy - 3)) col = '#b85038';
+        g.fillStyle = col;
+        g.fillRect((tx - x0) * ux, (ty - y0) * uy, Math.ceil(ux), Math.ceil(uy));
+      }
+    }
+    people.forEach((p, i) => {
+      if (p.room) return;
+      const mx = (p.x - x0) * ux, my = (p.y - y0) * uy;
+      if (mx >= 0 && mx <= W && my >= 0 && my <= H) {
+        g.fillStyle = '#2d1a26'; g.fillRect(mx - 4, my - 4, 8, 8);
+        g.fillStyle = jobsBoard[s.job]?.[0] === i ? '#ff6347' : gold; g.fillRect(mx - 3, my - 3, 6, 6);
+      }
+    });
+    const pmx = (cx - x0) * ux, pmy = (cy - y0) * uy;
+    g.fillStyle = '#2d1a26'; g.fillRect(pmx - 6, pmy - 6, 12, 12);
+    g.fillStyle = '#68f5ff'; g.fillRect(pmx - 4, pmy - 4, 8, 8);
+    return;
+  }
   if (!big && c.width > 0) {
     // Wider live minimap centered around player across seamless zones
     const g = canvas.getContext('2d');
@@ -2019,6 +2083,10 @@ draw = function (time) {
   if (!paused) motion(dt);
   scoreTick();
   if (d.open && $('film')) drawFilm();
+  if (window.is3D) {
+    if (t - lastMap > 120) { lastMap = t; drawMap($('mini'), false); }
+    return;
+  }
 
   const W = c.clientWidth, H = c.clientHeight;
   if (!W || !H) return;

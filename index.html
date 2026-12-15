@@ -3,8 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Honeybell Cove — Stardew Valley Edition</title>
+<title>Honeybell Cove — 3D Stardew Edition</title>
 <link rel="stylesheet" href="style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+  }
+}
+</script>
 </head>
 <body>
 <main>
@@ -24,12 +32,14 @@
       <button onclick="quests()" title="Quests (Q)">📜 <span>Quests</span></button>
       <button onclick="journal()" title="Journal &amp; Saves (J)">📖 <span>Journal</span></button>
       <button onclick="sleepMenu()" title="Rest or Sleep">🌙 <span>Sleep</span></button>
+      <button id="btn3d" onclick="toggle3D()" title="Switch 3D / 2D Mode">🧊 <span>3D</span></button>
       <button onclick="audioPanel()" title="Sound settings">♫</button>
       <button id="full" onclick="fullscreen()" title="Fullscreen (F)">⛶</button>
     </div>
   </header>
   <div id="stage">
     <canvas id="c"></canvas>
+    <canvas id="c3d"></canvas>
     <div id="mini-wrap" onclick="atlas()" title="Open travel map (M)">
       <canvas id="mini" width="300" height="180"></canvas>
       <span class="mini-tag">MAP · M</span>
@@ -40,11 +50,12 @@
   </div>
   <footer>
     <nav id="bar"></nav>
-    <div id="msg" role="status">Walk east through the ranch to reach town · M map · Q quests · N neighbors · Click the minimap to navigate</div>
+    <div id="msg" role="status">WASD walk · Right-drag or [ ] rotate 3D camera · +/- zoom · Click ground to walk or farm</div>
   </footer>
 </main>
 <dialog id="d"></dialog>
 <script src="game.js"></script>
 <script src="stardew-upgrade.js"></script>
+<script type="module" src="view3d.js"></script>
 </body>
 </html>
