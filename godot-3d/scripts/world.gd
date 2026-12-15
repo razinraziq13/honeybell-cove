@@ -142,7 +142,6 @@ func _build_rolling_terrain() -> void:
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.92
 	ground.material_override = mat
-	ground.receive_shadow = true
 	add_child(ground)
 
 	# Generate exact trimesh collision for smooth walking up/down slopes
@@ -215,7 +214,7 @@ func _build_buildings_and_props() -> void:
 	bin.mesh = bm
 	bin.material_override = _mat(Color(0.78, 0.45, 0.22))
 	bin.position = SHIPPING_POS + Vector3(0.0, 0.42, 0.0)
-	bin.cast_shadow = true
+	bin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	add_child(bin)
 
 
@@ -229,7 +228,7 @@ func _make_building(pos: Vector3, roof_col: Color, wall_col: Color, sz: Vector3)
 	walls.mesh = wm
 	walls.material_override = _mat(wall_col)
 	walls.position.y = sz.y * 0.5
-	walls.cast_shadow = true
+	walls.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	body.add_child(walls)
 
 	var roof := MeshInstance3D.new()
@@ -243,7 +242,7 @@ func _make_building(pos: Vector3, roof_col: Color, wall_col: Color, sz: Vector3)
 	roof.rotation.y = PI * 0.25
 	roof.scale = Vector3(sz.x / maxf(sz.x, sz.z), 1.0, sz.z / maxf(sz.x, sz.z))
 	roof.position.y = sz.y + 0.65
-	roof.cast_shadow = true
+	roof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	body.add_child(roof)
 
 	var door := MeshInstance3D.new()
@@ -301,7 +300,6 @@ func _rebuild_farm_visuals() -> void:
 		var soil_col := Color(0.36, 0.23, 0.17) if bool(p["watered"]) else (Color(0.64, 0.36, 0.19) if bool(p["tilled"]) else Color(0.55, 0.45, 0.28))
 		soil.material_override = _mat(soil_col)
 		soil.position = Vector3(wx, 0.03, wz)
-		soil.receive_shadow = true
 		_farm_root.add_child(soil)
 
 		var cid: int = int(p["crop_id"])
@@ -320,7 +318,7 @@ func _rebuild_farm_visuals() -> void:
 			stem.mesh = stm
 			stem.material_override = _mat(Color(0.28, 0.64, 0.24))
 			stem.position = Vector3(wx, 0.08 + stm.height * 0.5, wz)
-			stem.cast_shadow = true
+			stem.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			_farm_root.add_child(stem)
 
 			if ripe:
@@ -334,7 +332,7 @@ func _rebuild_farm_visuals() -> void:
 				fmat.emission_energy_multiplier = 0.35
 				fruit.material_override = fmat
 				fruit.position = Vector3(wx, 0.14 + stm.height, wz)
-				fruit.cast_shadow = true
+				fruit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 				_farm_root.add_child(fruit)
 
 

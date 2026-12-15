@@ -161,7 +161,7 @@ func _build_visual() -> void:
 	brim.mesh = brim_mesh
 	brim.material_override = hat_mat
 	brim.position = Vector3(0.0, 1.32, 0.0)
-	brim.cast_shadow = true
+	brim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	visual.add_child(brim)
 
 	var crown := MeshInstance3D.new()
@@ -172,7 +172,7 @@ func _build_visual() -> void:
 	crown.mesh = crown_mesh
 	crown.material_override = hat_mat
 	crown.position = Vector3(0.0, 1.43, 0.0)
-	crown.cast_shadow = true
+	crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	visual.add_child(crown)
 
 	var band := MeshInstance3D.new()
@@ -193,7 +193,7 @@ func _box(sz: Vector3, m: StandardMaterial3D, pos: Vector3) -> MeshInstance3D:
 	mi.mesh = bm
 	mi.material_override = m
 	mi.position = pos
-	mi.cast_shadow = true
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	return mi
 
 

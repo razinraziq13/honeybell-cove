@@ -93,7 +93,7 @@ func _rebuild_mesh() -> void:
 		stem.mesh = sm
 		stem.material_override = _mat(Color(1.0, 0.95, 0.80))
 		stem.position.y = 0.14 * sc
-		stem.cast_shadow = true
+		stem.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_visual_root.add_child(stem)
 
 		var cap := MeshInstance3D.new()
@@ -103,7 +103,7 @@ func _rebuild_mesh() -> void:
 		cap.mesh = cm
 		cap.material_override = _mat(Color(0.95, 0.36, 0.26))
 		cap.position.y = 0.30 * sc
-		cap.cast_shadow = true
+		cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_visual_root.add_child(cap)
 		return
 
@@ -117,7 +117,7 @@ func _rebuild_mesh() -> void:
 	stump.mesh = stm
 	stump.material_override = _mat(Color(0.45, 0.27, 0.18))
 	stump.position.y = 0.21
-	stump.cast_shadow = true
+	stump.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_visual_root.add_child(stump)
 
 	if stage == 0:
@@ -140,7 +140,7 @@ func _rebuild_mesh() -> void:
 		bud.mesh = bm
 		bud.material_override = _mat(Color(0.40, 0.78, 0.32))
 		bud.position.y = 0.92
-		bud.cast_shadow = true
+		bud.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_visual_root.add_child(bud)
 		return
 
@@ -153,7 +153,7 @@ func _rebuild_mesh() -> void:
 	trunk.mesh = tm
 	trunk.material_override = _mat(Color(0.44, 0.26, 0.17))
 	trunk.position.y = 0.85 * sc
-	trunk.cast_shadow = true
+	trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_visual_root.add_child(trunk)
 
 	if kind == Kind.PINE:
@@ -166,7 +166,7 @@ func _rebuild_mesh() -> void:
 			cone.mesh = cmesh
 			cone.material_override = _mat(Color(0.14, 0.45, 0.26) if i < 2 else Color(0.22, 0.58, 0.30))
 			cone.position.y = (1.55 + i * 0.72) * sc
-			cone.cast_shadow = true
+			cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			_visual_root.add_child(cone)
 	else:
 		var offsets := [
@@ -181,7 +181,7 @@ func _rebuild_mesh() -> void:
 			crown.mesh = sm
 			crown.material_override = _mat(row[2])
 			crown.position = row[0]
-			crown.cast_shadow = true
+			crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 			_visual_root.add_child(crown)
 
 
